@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="refresh" content="2;url=https://t.me/shopdinostore_bot">
+    <title>Dino Store – Đang chuyển hướng Telegram</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>body { font-family: 'Inter', sans-serif; }</style>
+</head>
+<body class="min-h-screen bg-[#09090b] text-zinc-100 flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-3xl bg-zinc-900/95 border border-amber-500/30 p-7 shadow-2xl text-center space-y-5">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-300 text-xs font-extrabold">
+            <span>🔧</span>
+            <span>Web /store đang bảo trì</span>
+        </div>
+
+        <div class="space-y-2">
+            <h1 class="text-xl font-black text-white leading-snug">🦖 Dino Store – Premium Accounts &amp; Digital Services.</h1>
+            <p class="text-sm font-semibold text-amber-300">⚡️ Instant delivery • Warranty • 24/7 Support.</p>
+            <p class="text-xs font-mono text-zinc-400">@dinostore01</p>
+        </div>
+
+        <p class="text-xs text-zinc-400">
+            Hệ thống đang tự động chuyển hướng sang Telegram Bot sau <span id="cd" class="font-bold text-white">2</span>s...
+        </p>
+
+        <a href="https://t.me/shopdinostore_bot"
+           class="w-full inline-flex items-center justify-center gap-2 py-3.5 px-5 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 hover:brightness-105 text-slate-950 font-black text-sm shadow-lg transition-all">
+            <span>✈️ Mở Telegram Bot Ngay</span>
+        </a>
+    </div>
+    <script>
+        (function() {
+            var target = "https://t.me/shopdinostore_bot";
+            var sec = 2;
+            var el = document.getElementById('cd');
+            var timer = setInterval(function() {
+                sec -= 1;
+                if (el && sec >= 0) el.textContent = String(sec);
+                if (sec <= 0) {
+                    clearInterval(timer);
+                    window.location.replace(target);
+                }
+            }, 1000);
+        })();
+    </script>
+</body>
+</html>

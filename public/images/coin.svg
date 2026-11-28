@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none">
+  <defs>
+    <radialGradient id="coinGrad" cx="30%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#FFFBEB"/>
+      <stop offset="25%" stop-color="#FCD34D"/>
+      <stop offset="60%" stop-color="#F59E0B"/>
+      <stop offset="90%" stop-color="#D97706"/>
+      <stop offset="100%" stop-color="#92400E"/>
+    </radialGradient>
+    <linearGradient id="coinBevel" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FEF3C7"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#78350F"/>
+    </linearGradient>
+    <linearGradient id="coinInner" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#B45309"/>
+    </linearGradient>
+    <filter id="goldShine" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#78350F" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <!-- Outer Bevel Edge -->
+  <circle cx="16" cy="16" r="14.5" fill="url(#coinBevel)" filter="url(#goldShine)"/>
+  <!-- Main Coin Body -->
+  <circle cx="16" cy="16" r="13" fill="url(#coinGrad)" stroke="#FDE68A" stroke-width="0.8"/>
+  <!-- Dotted Inner Border -->
+  <circle cx="16" cy="16" r="10.8" fill="none" stroke="#FBBF24" stroke-width="0.9" stroke-dasharray="2 1.4" opacity="0.9"/>
+  <!-- Inner Recessed Disc -->
+  <circle cx="16" cy="16" r="9.2" fill="url(#coinInner)" fill-opacity="0.25" stroke="#F59E0B" stroke-width="0.75"/>
+  <!-- Embossed Star in Center -->
+  <path d="M16 8.5L17.8 13.2L22.8 13.5L18.8 16.6L20.2 21.4L16 18.5L11.8 21.4L13.2 16.6L9.2 13.5L14.2 13.2Z" fill="#FFFBEB" stroke="#D97706" stroke-width="0.5" filter="url(#goldShine)"/>
+  <circle cx="16" cy="16" r="2" fill="#FEF08A"/>
+</svg>
