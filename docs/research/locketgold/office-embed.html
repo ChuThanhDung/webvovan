@@ -1,0 +1,1811 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Văn phòng 3D Agent · LocketGold HQ</title>
+<link rel="icon" type="image/svg+xml" href="/assets/locket_official/favicon.svg" />
+<style>
+  :root {
+    --bg: #eef2f7;
+    --surface: rgba(255, 255, 255, 0.96);
+    --border: rgba(15, 23, 42, 0.10);
+    --text: #0f172a;
+    --muted: #64748b;
+    --blue: #2563eb;
+    --shadow: 0 8px 24px -6px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "Segoe UI", Roboto, Inter, sans-serif;
+    background: var(--bg); color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  #scene-wrap { position: fixed; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  #scene-wrap:active { cursor: grabbing; }
+  #scene-wrap canvas { display: block; width: 100%; height: 100%; }
+
+  /* GPU-composited crisp speech bubbles (zero layout reflow) */
+  #bubble-layer { position: fixed; inset: 0; pointer-events: none; z-index: 12; overflow: hidden; }
+  .agent-bubble {
+    position: absolute; top: 0; left: 0;
+    will-change: transform, opacity;
+    background: rgba(255, 255, 255, 0.97);
+    color: #0f172a;
+    font-size: 11.5px; font-weight: 700;
+    padding: 5px 10px; border-radius: 14px;
+    white-space: nowrap;
+    border: 1.5px solid rgba(15, 23, 42, 0.12);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+    display: flex; align-items: center; gap: 6px;
+    max-width: 245px;
+    opacity: 0;
+  }
+  .agent-bubble::after {
+    content: "";
+    position: absolute; left: 50%; bottom: -6px;
+    transform: translateX(-50%) rotate(45deg);
+    width: 10px; height: 10px;
+    background: rgba(255, 255, 255, 0.97);
+    border-right: 1.5px solid rgba(15, 23, 42, 0.12);
+    border-bottom: 1.5px solid rgba(15, 23, 42, 0.12);
+  }
+  .agent-bubble .b-txt { overflow: hidden; text-overflow: ellipsis; }
+  .agent-bubble .b-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .agent-bubble.working .b-dot { background: #10b981; }
+  .agent-bubble.busy .b-dot { background: #0ea5e9; }
+  .agent-bubble.alert .b-dot { background: #ef4444; }
+  .agent-bubble.alert { background: #fef2f2; color: #991b1b; border-color: #fca5a5; }
+  .agent-bubble.alert::after { background: #fef2f2; border-color: #fca5a5; }
+
+  /* Top Bar (No backdrop-filter over WebGL -> locked 60fps!) */
+  .topbar {
+    position: fixed; top: 14px; left: 16px; right: 16px;
+    z-index: 30;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    pointer-events: none;
+  }
+  .topbar > * { pointer-events: auto; }
+
+  .brand-pill {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 8px 14px;
+    box-shadow: var(--shadow);
+  }
+  .brand-logo {
+    width: 32px; height: 32px; border-radius: 10px;
+    background: linear-gradient(135deg, #f59e0b, #2563eb);
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 800; font-size: 14px;
+  }
+  .brand-text h1 { font-size: 14px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+  .brand-meta { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .live-chip { display: inline-flex; align-items: center; gap: 5px; color: #059669; font-weight: 700; }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #10b981; }
+
+  .mode-switch {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px;
+    box-shadow: var(--shadow);
+  }
+  .mode-btn {
+    border: none; background: transparent;
+    color: #334155; font-weight: 700; font-size: 13px;
+    padding: 7px 16px; border-radius: 999px;
+    cursor: pointer; white-space: nowrap;
+  }
+  .mode-btn.active { background: var(--blue); color: #fff; }
+  .mode-btn:hover:not(.active) { background: rgba(15, 23, 42, 0.05); }
+
+  .top-actions { display: flex; align-items: center; gap: 8px; }
+  .action-btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 12px; font-weight: 700;
+    padding: 8px 12px; border-radius: 12px;
+    cursor: pointer; box-shadow: var(--shadow);
+    text-decoration: none;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .action-btn:hover { background: #fff; }
+  .action-btn.active-demo { background: #fef3c7; border-color: #f59e0b; color: #b45309; }
+
+  .hint-banner {
+    position: fixed; top: 72px; left: 50%; transform: translateX(-50%);
+    z-index: 25;
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid var(--border);
+    color: #475569;
+    font-size: 11.5px; font-weight: 600;
+    padding: 5px 14px; border-radius: 999px;
+    box-shadow: 0 3px 12px rgba(15, 23, 42, 0.08);
+    pointer-events: none; white-space: nowrap;
+  }
+
+  .bottom-dock {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    z-index: 30;
+    max-width: calc(100vw - 24px);
+    display: flex; align-items: center; gap: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 8px 14px;
+    box-shadow: var(--shadow);
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .bottom-dock::-webkit-scrollbar { display: none; }
+
+  .dock-avatars {
+    display: flex; align-items: center; gap: 6px;
+    padding-right: 10px;
+    border-right: 1px solid rgba(15, 23, 42, 0.1);
+    flex-shrink: 0;
+  }
+  .av-btn {
+    position: relative;
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 2px solid #fff;
+    color: #fff; font-weight: 800; font-size: 10px;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+    flex-shrink: 0;
+  }
+  .av-btn:hover { transform: translateY(-2px); }
+  .av-btn.selected { box-shadow: 0 0 0 3px var(--blue); }
+  .av-dot {
+    position: absolute; bottom: -1px; right: -1px;
+    width: 10px; height: 10px; border-radius: 50%;
+    border: 2px solid #fff; background: #94a3b8;
+  }
+  .av-btn.st-working .av-dot { background: #10b981; }
+  .av-btn.st-busy .av-dot { background: #0ea5e9; }
+  .av-btn.st-alert .av-dot { background: #ef4444; }
+
+  .dock-depts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .dept-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid transparent;
+    background: rgba(15, 23, 42, 0.05);
+    color: #334155;
+    font-size: 12px; font-weight: 700;
+    padding: 6px 12px; border-radius: 999px;
+    cursor: pointer; white-space: nowrap;
+  }
+  .dept-pill:hover { background: rgba(15, 23, 42, 0.10); }
+  .dept-pill.active { background: #1e293b; color: #fff; }
+  .dept-num {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: #fff; color: #0f172a;
+    font-size: 10.5px; font-weight: 800;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .dept-pill.active .dept-num { background: #3b82f6; color: #fff; }
+  .dept-badge {
+    font-size: 10px; font-weight: 800;
+    padding: 1px 6px; border-radius: 999px;
+    background: rgba(16, 185, 129, 0.16); color: #059669;
+  }
+  .dept-pill.active .dept-badge { background: rgba(52, 211, 153, 0.25); color: #6ee7b7; }
+
+  .mini-feed {
+    position: fixed; right: 16px; top: 76px; width: 276px;
+    z-index: 26;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    max-height: 280px;
+  }
+  .mini-feed-hd {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 800; color: #1e293b;
+  }
+  .mini-feed-list {
+    overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 4px;
+    font-size: 11px;
+  }
+  .mf-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 5px 8px; border-radius: 9px;
+    background: #f1f5f9;
+    cursor: pointer;
+  }
+  .mf-item:hover { background: #e2e8f0; }
+  .mf-left { min-width: 0; flex: 1; }
+  .mf-agent { font-weight: 800; color: #0f172a; display: flex; align-items: center; gap: 5px; }
+  .mf-ep { color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; }
+  .mf-right { text-align: right; flex-shrink: 0; font-family: ui-monospace, monospace; font-size: 10px; }
+  .st-ok { color: #059669; font-weight: 800; }
+  .st-err { color: #dc2626; font-weight: 800; }
+
+  .inspector {
+    position: fixed; left: 16px; top: 76px; width: 290px;
+    z-index: 28;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: var(--shadow);
+    padding: 14px;
+    display: none;
+  }
+  .inspector.open { display: block; }
+  .insp-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .insp-title { display: flex; align-items: center; gap: 10px; }
+  .insp-av {
+    width: 38px; height: 38px; border-radius: 12px;
+    color: #fff; font-weight: 800; font-size: 12px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .insp-close { border: none; background: #f1f5f9; width: 26px; height: 26px; border-radius: 8px; cursor: pointer; font-weight: 800; color: #475569; }
+  .insp-status { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px; margin-bottom: 10px; }
+  .insp-status.idle { background: #f1f5f9; color: #64748b; }
+  .insp-status.working { background: #dcfce7; color: #15803d; }
+  .insp-status.busy { background: #e0f2fe; color: #0369a1; }
+  .insp-status.alert { background: #fee2e2; color: #b91c1c; }
+  .insp-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px; }
+  .insp-kpi { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 11px; padding: 8px 10px; }
+  .insp-kpi span { display: block; font-size: 10px; color: var(--muted); font-weight: 700; }
+  .insp-kpi strong { font-size: 15px; font-weight: 800; color: #0f172a; }
+  .insp-task {
+    background: #0f172a; color: #e2e8f0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px; padding: 8px 10px; border-radius: 10px;
+    word-break: break-all; margin-bottom: 10px;
+  }
+  .insp-logs { max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+
+  #report-view {
+    position: fixed; inset: 0; z-index: 22;
+    background: #f1f5f9; overflow-y: auto;
+    padding: 78px 20px 32px;
+    display: none; user-select: text;
+  }
+  #report-view.active { display: block; }
+  .rep-container { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  .kpi-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+  .kpi-card { background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+  .kpi-card .k-lbl { font-size: 12px; font-weight: 700; color: var(--muted); }
+  .kpi-card .k-val { font-size: 26px; font-weight: 800; margin-top: 6px; letter-spacing: -0.02em; }
+  .kpi-card .k-sub { font-size: 11.5px; color: #10b981; font-weight: 700; margin-top: 4px; }
+
+  .rep-grid-2 { display: grid; grid-template-columns: 1.45fr 1fr; gap: 14px; }
+  .panel { background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+  .panel h2 { font-size: 14px; font-weight: 800; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; }
+  #chart-canvas { width: 100%; height: 190px; display: block; }
+
+  .dept-bars { display: flex; flex-direction: column; gap: 10px; }
+  .dbar-row { display: flex; flex-direction: column; gap: 4px; }
+  .dbar-top { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; }
+  .dbar-track { height: 9px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+  .dbar-fill { height: 100%; border-radius: 999px; }
+
+  .agents-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .ag-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px; cursor: pointer; }
+  .ag-card:hover { background: #fff; border-color: var(--blue); }
+  .ag-card-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .ag-badge { font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; }
+  .ag-badge.idle { background: #e2e8f0; color: #475569; }
+  .ag-badge.working { background: #dcfce7; color: #15803d; }
+  .ag-badge.busy { background: #dbeafe; color: #1d4ed8; }
+  .ag-badge.alert { background: #fee2e2; color: #b91c1c; }
+
+  .log-table-wrap { overflow-x: auto; max-height: 360px; overflow-y: auto; }
+  table.log-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.log-tbl th { text-align: left; padding: 8px 10px; background: #f8fafc; color: var(--muted); font-weight: 800; position: sticky; top: 0; border-bottom: 1px solid #e2e8f0; }
+  table.log-tbl td { padding: 7px 10px; border-bottom: 1px solid #f1f5f9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+  .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .f-chip { border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px; cursor: pointer; }
+  .f-chip.active { background: #1e293b; color: #fff; border-color: #1e293b; }
+
+  @media (max-width: 960px) {
+    .kpi-row { grid-template-columns: repeat(2, 1fr); }
+    .rep-grid-2 { grid-template-columns: 1fr; }
+    .mini-feed, .hint-banner, .brand-meta .hide-sm, .action-btn span.txt { display: none; }
+  }
+
+  @media (max-width: 720px) {
+    .topbar { top: 10px; left: 10px; right: 10px; gap: 7px; flex-wrap: wrap; }
+    .brand-pill { flex: 1 1 auto; min-width: 0; padding: 6px 10px; border-radius: 13px; gap: 8px; }
+    .brand-logo { width: 26px; height: 26px; font-size: 11px; border-radius: 8px; flex-shrink: 0; }
+    .brand-text { min-width: 0; }
+    .brand-text h1 { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .brand-meta { font-size: 10px; gap: 5px; }
+    .top-actions { gap: 5px; flex-shrink: 0; }
+    .action-btn { padding: 7px 9px; font-size: 12px; border-radius: 11px; }
+    .mode-switch { order: 3; width: 100%; justify-content: center; padding: 3px; }
+    .mode-btn { flex: 1; font-size: 12px; padding: 6px 10px; }
+    .bottom-dock { bottom: 10px; padding: 6px 8px; border-radius: 999px; max-width: calc(100vw - 16px); gap: 6px; -webkit-overflow-scrolling: touch; }
+    .dock-avatars { display: none; }
+    .dept-pill { padding: 5px 10px; font-size: 11px; }
+    .dept-num { width: 16px; height: 16px; font-size: 9.5px; }
+    .agent-bubble { font-size: 10.5px; padding: 4px 8px; max-width: 195px; }
+    .inspector { top: auto; bottom: 60px; left: 10px; right: 10px; width: auto; max-height: 46vh; overflow-y: auto; padding: 12px; border-radius: 16px; }
+    #report-view { padding: 114px 12px 24px; }
+    .kpi-card { padding: 12px; }
+    .kpi-card .k-val { font-size: 20px; }
+  }
+
+  /* Compact Embed Mode (?embed=1 inside homepage card) */
+  body.embed-mode .hint-banner,
+  body.embed-mode .mini-feed,
+  body.embed-mode .brand-pill,
+  body.embed-mode .mode-switch,
+  body.embed-mode .dock-avatars,
+  body.embed-mode .top-actions a[href="/"] { display: none !important; }
+  body.embed-mode .topbar { top: 10px; left: 10px; right: 10px; justify-content: space-between; }
+  body.embed-mode .embed-hud {
+    display: inline-flex !important; align-items: center; gap: 7px;
+    background: rgba(255,255,255,0.95); border: 1px solid var(--border);
+    border-radius: 999px; padding: 5px 11px; font-size: 11px; font-weight: 700;
+    box-shadow: 0 4px 12px rgba(15,23,42,0.10);
+  }
+  body.embed-mode .action-btn { padding: 5px 10px; font-size: 11px; border-radius: 999px; }
+  body.embed-mode .bottom-dock {
+    bottom: 10px; padding: 5px 8px; border-radius: 999px; gap: 5px;
+    max-width: calc(100vw - 16px);
+  }
+  body.embed-mode .dept-pill { padding: 4px 9px; font-size: 11px; }
+  body.embed-mode .dept-num { width: 16px; height: 16px; font-size: 9.5px; }
+  body.embed-mode .inspector { top: 48px; left: 10px; width: 250px; padding: 10px; font-size: 11px; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="embed-hud" style="display:none">
+    <span class="live-chip"><span class="live-dot"></span>LIVE</span>
+    <span>· <b id="em-rps">0.0</b> req/s</span>
+    <span>· <b id="em-active">0/14</b> agent</span>
+  </div>
+  <div class="brand-pill">
+    <div class="brand-logo">LG</div>
+    <div class="brand-text">
+      <h1>Văn phòng 3D Agent · LocketGold</h1>
+      <div class="brand-meta">
+        <span class="live-chip"><span class="live-dot"></span><span id="hd-live-tag">LIVE</span></span>
+        <span>· <b id="hd-rps">0.0</b> req/s</span>
+        <span>· <b id="hd-active">0/14</b> agent</span>
+        <span class="hide-sm">· <b id="hd-viewers">1</b> đang xem</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="mode-switch">
+    <button class="mode-btn active" id="btn-mode-3d" onclick="setMode('3d')">Mô hình 3D</button>
+    <button class="mode-btn" id="btn-mode-rep" onclick="setMode('report')">Số liệu và báo cáo</button>
+  </div>
+
+  <div class="top-actions">
+    <button class="action-btn" id="btn-demo" onclick="toggleDemoBurst()">⚡ <span class="txt">Test Burst</span></button>
+    <button class="action-btn" onclick="resetCamera()">🎯 <span class="txt">Toàn cảnh</span></button>
+    <a class="action-btn" href="/">🏠 <span class="txt">Trang chủ</span></a>
+  </div>
+</header>
+
+<div class="hint-banner" id="hint-banner">
+  Kéo: dịch chuyển · Chuột phải hoặc Shift+kéo: xoay · Cuộn: zoom · Nhấp đúp phòng: bay tới
+</div>
+
+<div id="scene-wrap"></div>
+<div id="bubble-layer"></div>
+
+<aside class="inspector" id="inspector">
+  <div class="insp-top">
+    <div class="insp-title">
+      <div class="insp-av" id="insp-av">RC</div>
+      <div>
+        <div style="font-weight:800;font-size:14px" id="insp-name">Agent</div>
+        <div style="font-size:11px;color:#64748b;font-weight:600" id="insp-role">Role</div>
+      </div>
+    </div>
+    <button class="insp-close" onclick="closeInspector()">✕</button>
+  </div>
+  <div class="insp-status idle" id="insp-status">● Đang nghỉ (Zzz)</div>
+  <div class="insp-task" id="insp-task">Chờ tín hiệu API...</div>
+  <div class="insp-grid">
+    <div class="insp-kpi"><span>Tổng Request</span><strong id="insp-total">0</strong></div>
+    <div class="insp-kpi"><span>1 phút gần nhất</span><strong id="insp-rpm">0</strong></div>
+    <div class="insp-kpi"><span>Độ trễ TB</span><strong id="insp-ms">0 ms</strong></div>
+    <div class="insp-kpi"><span>Lỗi / Chặn</span><strong id="insp-err">0</strong></div>
+  </div>
+  <div style="font-size:11px;font-weight:800;color:#475569;margin-bottom:6px">Tác vụ gần đây</div>
+  <div class="insp-logs" id="insp-logs"></div>
+</aside>
+
+<aside class="mini-feed" id="mini-feed">
+  <div class="mini-feed-hd">
+    <span>📡 Luồng API trực tiếp</span>
+    <span style="color:#10b981;font-size:10.5px" id="mf-clock">--:--:--</span>
+  </div>
+  <div class="mini-feed-list" id="mf-list">
+    <div style="padding:14px;text-align:center;color:#94a3b8;font-size:11.5px">Đang lắng nghe tín hiệu API...</div>
+  </div>
+</aside>
+
+<nav class="bottom-dock" id="bottom-dock">
+  <div class="dock-avatars" id="dock-avatars"></div>
+  <div class="dock-depts" id="dock-depts"></div>
+</nav>
+
+<section id="report-view">
+  <div class="rep-container">
+    <div class="kpi-row">
+      <div class="kpi-card"><div class="k-lbl">Tổng API Request (phiên)</div><div class="k-val" id="rep-total">0</div><div class="k-sub" id="rep-uptime">Uptime: 0m</div></div>
+      <div class="kpi-card"><div class="k-lbl">Lưu lượng trực tiếp</div><div class="k-val"><span id="rep-rps">0.0</span> <span style="font-size:14px;color:#64748b">req/s</span></div><div class="k-sub"><span id="rep-rpm">0</span> req/phút</div></div>
+      <div class="kpi-card"><div class="k-lbl">Agents đang xử lý</div><div class="k-val" id="rep-active">0 / 14</div><div class="k-sub">6 phòng ban đồng bộ</div></div>
+      <div class="kpi-card"><div class="k-lbl">Độ trễ trung bình</div><div class="k-val" id="rep-ms">0 ms</div><div class="k-sub">Đo trực tiếp trên server</div></div>
+      <div class="kpi-card"><div class="k-lbl">Tỉ lệ thành công</div><div class="k-val" id="rep-okrate">100%</div><div class="k-sub" id="rep-errs" style="color:#64748b">0 lỗi / chặn</div></div>
+    </div>
+
+    <div class="rep-grid-2">
+      <div class="panel">
+        <h2><span>📈 Biểu đồ lưu lượng API (60 giây gần nhất)</span><span style="font-size:11px;color:#64748b;font-weight:600">Realtime</span></h2>
+        <canvas id="chart-canvas" width="700" height="190"></canvas>
+      </div>
+      <div class="panel">
+        <h2><span>🏢 Tải theo Phòng ban (1 phút gần nhất)</span></h2>
+        <div class="dept-bars" id="rep-dept-bars"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2><span>🤖 Đội ngũ 14 API Agent (nhấp vào thẻ để bay tới bàn trong 3D)</span></h2>
+      <div class="agents-grid" id="rep-agents-grid"></div>
+    </div>
+
+    <div class="panel">
+      <h2><span>🧾 Nhật ký API ẩn danh theo thời gian thực</span><div class="filter-chips" id="rep-filter-chips"></div></h2>
+      <div class="log-table-wrap">
+        <table class="log-tbl">
+          <thead><tr><th>Thời gian</th><th>Agent</th><th>Method</th><th>Endpoint (ẩn dữ liệu nhạy cảm)</th><th>Trạng thái</th><th>Độ trễ</th></tr></thead>
+          <tbody id="rep-log-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script src="/assets/three.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  const IS_EMBED = new URLSearchParams(window.location.search).get('embed') === '1';
+  if (IS_EMBED) document.body.classList.add('embed-mode');
+  let embedPaused = false;
+  window.addEventListener('message', function (ev) {
+    if (!ev || !ev.data) return;
+    if (ev.data === 'office:pause') embedPaused = true;
+    else if (ev.data === 'office:resume') embedPaused = false;
+  });
+
+  const ROOMS = {
+    ceo:      { id: 'ceo',      num: 1, name: 'Giám đốc',          sub: 'CEO · CORE GATEWAY',      cx: -9.2, cz: -5.4, w: 8.2, d: 6.8, accent: 0x2563eb, trim: 0xf59e0b, floorTint: 0xe8eef8, cam: { tx: -9.2, tz: -5.4, dist: 12.5, yaw: 0.62, pitch: 0.72 } },
+    locket:   { id: 'locket',   num: 2, name: 'Phòng Locket Gold', sub: 'REVENUECAT · FIREBASE 60S',cx:  0.0, cz: -5.4, w: 8.2, d: 6.8, accent: 0xeab308, trim: 0x2563eb, floorTint: 0xf6f3e8, cam: { tx:  0.0, tz: -5.4, dist: 12.5, yaw: 0.62, pitch: 0.72 } },
+    studio:   { id: 'studio',   num: 3, name: 'Xưởng AI & Filter', sub: 'GEMINI · FRAMES · STUDIO', cx:  9.2, cz: -5.4, w: 8.2, d: 6.8, accent: 0xec4899, trim: 0x8b5cf6, floorTint: 0xf6ebf4, cam: { tx:  9.2, tz: -5.4, dist: 12.5, yaw: 0.62, pitch: 0.72 } },
+    proxy:    { id: 'proxy',    num: 4, name: 'Phòng VIP Proxy',   sub: 'SPOTIFY · YOUTUBE · VIP',  cx: -9.2, cz:  5.4, w: 8.2, d: 6.8, accent: 0x10b981, trim: 0x06b6d4, floorTint: 0xe9f6f1, cam: { tx: -9.2, tz:  5.4, dist: 12.5, yaw: 0.62, pitch: 0.72 } },
+    commerce: { id: 'commerce', num: 5, name: 'Khu Thương Mại',    sub: 'STORE · CDK · BANK AUTO',  cx:  0.0, cz:  5.4, w: 8.2, d: 6.8, accent: 0xf97316, trim: 0xeab308, floorTint: 0xf7efe8, cam: { tx:  0.0, tz:  5.4, dist: 12.5, yaw: 0.62, pitch: 0.72 } },
+    ops:      { id: 'ops',      num: 6, name: 'Phòng Bot & Ops',   sub: 'ZALO · TELE · MONITOR',    cx:  9.2, cz:  5.4, w: 8.2, d: 6.8, accent: 0x6366f1, trim: 0x22d3ee, floorTint: 0xeeeffa, cam: { tx:  9.2, tz:  5.4, dist: 12.5, yaw: 0.62, pitch: 0.72 } }
+  };
+
+  const DESK_SLOTS = {
+    ceo_gateway:  { x: -11.3, z: -5.6, rotY: 0.35, big: true },
+    sec_shield:   { x: -7.5,  z: -6.4, rotY: -0.25 },
+    dns_master:   { x: -7.6,  z: -3.8, rotY: -0.45 },
+    rc_gold:      { x: -2.2,  z: -6.2, rotY: 0.15 },
+    fb_config:    { x:  1.8,  z: -6.2, rotY: -0.15 },
+    locket_auth:  { x:  0.0,  z: -3.7, rotY: 0.0 },
+    ai_gemini:    { x:  7.3,  z: -5.8, rotY: 0.2 },
+    filter_proxy: { x: 11.0,  z: -4.6, rotY: -0.35 },
+    sp_vip:       { x: -11.4, z:  4.5, rotY: 0.25 },
+    yt_noads:     { x: -7.4,  z:  4.5, rotY: -0.25 },
+    multi_vip:    { x: -9.3,  z:  6.9, rotY: 0.0 },
+    store_sales:  { x: -1.9,  z:  5.5, rotY: 0.2 },
+    pay_bank:     { x:  2.0,  z:  5.5, rotY: -0.2 },
+    bot_zalo:     { x:  8.4,  z:  5.4, rotY: 0.15, big: true }
+  };
+
+  // =========================================================================
+  // ULTRA-FAST 60FPS RENDERER (NO HEAVY SHADOW MAPS, CAPPED DPR, SHARED GEOS)
+  // =========================================================================
+  const wrap = document.getElementById('scene-wrap');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xeef2f7);
+
+  const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.5, 140);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_EMBED ? 1.85 : 2.25));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = false; // Baked contact shadows -> crisp HD + 60fps!
+  const MAX_ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4);
+  wrap.appendChild(renderer.domElement);
+
+  // Crisp 3-point Lambert/Phong-friendly lighting
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.05));
+  const dirLight = new THREE.DirectionalLight(0xfffcf5, 0.72);
+  dirLight.position.set(18, 30, 22);
+  scene.add(dirLight);
+  const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.25);
+  fillLight.position.set(-18, 12, -14);
+  scene.add(fillLight);
+
+  // Shared Geometries & Materials (zero per-object duplicate GPU buffers)
+  const GEO = {
+    leg: new THREE.BoxGeometry(0.08, 0.72, 0.08),
+    bezel: new THREE.BoxGeometry(0.70, 0.44, 0.05),
+    scr: new THREE.PlaneGeometry(0.62, 0.36),
+    stand: new THREE.BoxGeometry(0.08, 0.24, 0.06),
+    kb: new THREE.BoxGeometry(0.54, 0.03, 0.20),
+    seat: new THREE.BoxGeometry(0.60, 0.10, 0.56),
+    backrest: new THREE.BoxGeometry(0.58, 0.62, 0.10),
+    stem: new THREE.CylinderGeometry(0.05, 0.05, 0.42, 6),
+    torso: new THREE.CylinderGeometry(0.22, 0.26, 0.46, 14),
+    head: new THREE.SphereGeometry(0.29, 16, 12),
+    hair: new THREE.SphereGeometry(0.305, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    eye: new THREE.SphereGeometry(0.034, 6, 6),
+    sleeve: new THREE.CylinderGeometry(0.068, 0.06, 0.34, 6),
+    hand: new THREE.SphereGeometry(0.065, 6, 6),
+    hit: new THREE.BoxGeometry(1.9, 1.8, 1.8),
+    ring: new THREE.RingGeometry(0.95, 1.15, 24),
+    contactDesk: new THREE.PlaneGeometry(2.15, 1.45),
+    contactPlant: new THREE.CircleGeometry(0.45, 12),
+    pot: new THREE.CylinderGeometry(0.28, 0.22, 0.42, 8),
+    leafBig: new THREE.SphereGeometry(0.36, 8, 6),
+    leafSm: new THREE.SphereGeometry(0.25, 8, 6),
+    packet: new THREE.SphereGeometry(0.14, 8, 6),
+    halo: new THREE.RingGeometry(0.18, 0.28, 12)
+  };
+
+  const MAT = {
+    wallWhite: new THREE.MeshLambertMaterial({ color: 0xf8fafc }),
+    glass: new THREE.MeshBasicMaterial({ color: 0xbfdbfe, transparent: true, opacity: 0.26 }),
+    rail: new THREE.MeshLambertMaterial({ color: 0x334155 }),
+    deskTop: new THREE.MeshLambertMaterial({ color: 0xfef3e2 }),
+    deskLeg: new THREE.MeshLambertMaterial({ color: 0xb45309 }),
+    bezel: new THREE.MeshLambertMaterial({ color: 0x0f172a }),
+    stand: new THREE.MeshLambertMaterial({ color: 0x334155 }),
+    skin: new THREE.MeshLambertMaterial({ color: 0xffd5b5 }),
+    eye: new THREE.MeshBasicMaterial({ color: 0x0f172a }),
+    shadow: new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.09, depthWrite: false }),
+    pot: new THREE.MeshLambertMaterial({ color: 0xf8fafc }),
+    leaf1: new THREE.MeshLambertMaterial({ color: 0x22c55e }),
+    leaf2: new THREE.MeshLambertMaterial({ color: 0x16a34a }),
+    rack: new THREE.MeshLambertMaterial({ color: 0x1e293b }),
+    hit: new THREE.MeshBasicMaterial({ visible: false })
+  };
+
+  function makeFloorTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#e7edf4'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = '#dde5ef'; g.fillRect(0, 0, 128, 128); g.fillRect(128, 128, 128, 128);
+    g.strokeStyle = 'rgba(148,163,184,0.22)'; g.lineWidth = 2;
+    g.strokeRect(0, 0, 128, 128); g.strokeRect(128, 128, 128, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(22, 16);
+    tex.anisotropy = MAX_ANISO;
+    return tex;
+  }
+
+  function makeSignTexture(sub, title, accentHex) {
+    const c = document.createElement('canvas');
+    c.width = 1024; c.height = 296;
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 1024, 296);
+    g.fillStyle = accentHex; g.fillRect(0, 0, 32, 296);
+    g.fillStyle = '#e2e8f0'; g.fillRect(0, 284, 1024, 12);
+    g.fillStyle = '#64748b'; g.font = '700 42px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+    g.fillText(sub, 68, 96);
+    g.fillStyle = '#0f172a'; g.font = '800 98px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+    g.fillText(title, 68, 218);
+    const tex = new THREE.CanvasTexture(c);
+    tex.anisotropy = MAX_ANISO;
+    return tex;
+  }
+
+  function makeTvTexture(accentHex) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 144;
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, 256, 144);
+    grad.addColorStop(0, '#1d4ed8'); grad.addColorStop(1, '#0f172a');
+    g.fillStyle = grad; g.fillRect(0, 0, 256, 144);
+    g.fillStyle = accentHex; g.fillRect(16, 40, 224, 6);
+    for (let i = 0; i < 8; i++) {
+      const h = 24 + ((i * 22) % 52);
+      g.fillStyle = i % 2 === 0 ? '#38bdf8' : '#34d399';
+      g.fillRect(20 + i * 28, 128 - h, 16, h);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.anisotropy = MAX_ANISO;
+    return tex;
+  }
+
+  function makeZzzTexture() {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    const g = c.getContext('2d');
+    g.font = '900 36px -apple-system, BlinkMacSystemFont, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 6; g.strokeStyle = 'rgba(255,255,255,0.95)';
+    g.strokeText('Z', 32, 32);
+    g.fillStyle = '#64748b'; g.fillText('Z', 32, 32);
+    return new THREE.CanvasTexture(c);
+  }
+  const ZZZ_TEX = makeZzzTexture();
+
+  // =========================================================================
+  // BUILD OFFICE FLOORPLAN
+  // =========================================================================
+  const clickableRooms = [];
+  const clickableAgents = [];
+  const serverLedMeshes = [];
+
+  const baseFloor = new THREE.Mesh(
+    new THREE.BoxGeometry(31, 0.5, 21),
+    new THREE.MeshLambertMaterial({ map: makeFloorTexture() })
+  );
+  baseFloor.position.set(0, -0.25, 0);
+  scene.add(baseFloor);
+
+  const plinth = new THREE.Mesh(
+    new THREE.BoxGeometry(31.4, 0.4, 21.4),
+    new THREE.MeshLambertMaterial({ color: 0xcbd5e1 })
+  );
+  plinth.position.set(0, -0.68, 0);
+  scene.add(plinth);
+
+  const corridor = new THREE.Mesh(
+    new THREE.PlaneGeometry(29.2, 2.2),
+    new THREE.MeshLambertMaterial({ color: 0xf8fafc })
+  );
+  corridor.rotation.x = -Math.PI / 2;
+  corridor.position.set(0, 0.012, 0);
+  scene.add(corridor);
+
+  [-0.95, 0.95].forEach(zOff => {
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(28.4, 0.08), new THREE.MeshBasicMaterial({ color: 0x93c5fd }));
+    strip.rotation.x = -Math.PI / 2;
+    strip.position.set(0, 0.018, zOff);
+    scene.add(strip);
+  });
+
+  function addPlant(x, z, scale = 1.0) {
+    const g = new THREE.Group();
+    const sh = new THREE.Mesh(GEO.contactPlant, MAT.shadow);
+    sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; g.add(sh);
+    const pot = new THREE.Mesh(GEO.pot, MAT.pot); pot.position.y = 0.21; g.add(pot);
+    const l1 = new THREE.Mesh(GEO.leafBig, MAT.leaf1); l1.position.set(0, 0.78, 0); g.add(l1);
+    const l2 = new THREE.Mesh(GEO.leafSm, MAT.leaf2); l2.position.set(0.18, 0.64, 0.14); g.add(l2);
+    const l3 = new THREE.Mesh(GEO.leafSm, MAT.leaf2); l3.position.set(-0.18, 0.68, -0.1); g.add(l3);
+    g.scale.setScalar(scale);
+    g.position.set(x, 0, z);
+    scene.add(g);
+  }
+
+  function addServerRack(x, z) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.85, 0.65), MAT.rack);
+    body.position.y = 0.925; g.add(body);
+    for (let i = 0; i < 4; i++) {
+      const led = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.05, 0.04), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+      led.position.set(0, 0.4 + i * 0.36, 0.33);
+      g.add(led);
+      serverLedMeshes.push({ mesh: led, phase: i * 1.4 + x });
+    }
+    g.position.set(x, 0, z);
+    scene.add(g);
+  }
+
+  Object.values(ROOMS).forEach(r => {
+    const hexStr = '#' + r.accent.toString(16).padStart(6, '0');
+    const accentMat = new THREE.MeshLambertMaterial({ color: r.accent });
+    const trimMat = new THREE.MeshLambertMaterial({ color: r.trim });
+
+    const pad = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), new THREE.MeshLambertMaterial({ color: r.floorTint }));
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(r.cx, 0.01, r.cz);
+    pad.userData = { roomId: r.id };
+    scene.add(pad);
+    clickableRooms.push(pad);
+
+    const wallH = 1.65, wallT = 0.18;
+    const isTopRow = r.cz < 0;
+    const backZ = isTopRow ? (r.cz - r.d / 2) : (r.cz + r.d / 2);
+    const frontZ = isTopRow ? (r.cz + r.d / 2) : (r.cz - r.d / 2);
+
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(r.w, wallH, wallT), MAT.wallWhite);
+    backWall.position.set(r.cx, wallH / 2, backZ);
+    scene.add(backWall);
+
+    const topStrip1 = new THREE.Mesh(new THREE.BoxGeometry(r.w * 0.62, 0.14, wallT + 0.03), accentMat);
+    topStrip1.position.set(r.cx - r.w * 0.19, wallH + 0.05, backZ);
+    scene.add(topStrip1);
+    const topStrip2 = new THREE.Mesh(new THREE.BoxGeometry(r.w * 0.38, 0.14, wallT + 0.03), trimMat);
+    topStrip2.position.set(r.cx + r.w * 0.31, wallH + 0.05, backZ);
+    scene.add(topStrip2);
+
+    [-r.w / 2, r.w / 2].forEach(dx => {
+      const lower = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.45, r.d), MAT.wallWhite);
+      lower.position.set(r.cx + dx, 0.225, r.cz); scene.add(lower);
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.05, r.d - 0.1), MAT.glass);
+      glass.position.set(r.cx + dx, 0.98, r.cz); scene.add(glass);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.07, r.d), MAT.rail);
+      rail.position.set(r.cx + dx, 1.54, r.cz); scene.add(rail);
+    });
+
+    const segW = (r.w - 2.4) / 2;
+    [-1, 1].forEach(side => {
+      const xPos = r.cx + side * (r.w / 2 - segW / 2);
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(segW, 0.55, 0.12), MAT.wallWhite);
+      seg.position.set(xPos, 0.275, frontZ); scene.add(seg);
+      const gPane = new THREE.Mesh(new THREE.BoxGeometry(segW, 0.85, 0.05), MAT.glass);
+      gPane.position.set(xPos, 0.98, frontZ); scene.add(gPane);
+      const gRail = new THREE.Mesh(new THREE.BoxGeometry(segW, 0.06, 0.10), MAT.rail);
+      gRail.position.set(xPos, 1.43, frontZ); scene.add(gRail);
+    });
+
+    const signBoard = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.8, 1.1),
+      new THREE.MeshBasicMaterial({ map: makeSignTexture(r.sub, r.name, hexStr) })
+    );
+    if (isTopRow) {
+      signBoard.position.set(r.cx - 1.5, 1.02, backZ + 0.11);
+    } else {
+      const signMount = new THREE.Mesh(new THREE.BoxGeometry(4.0, 1.25, 0.16), MAT.wallWhite);
+      signMount.position.set(r.cx - 1.6, 0.65, frontZ); scene.add(signMount);
+      const signStripe = new THREE.Mesh(new THREE.BoxGeometry(4.02, 0.12, 0.18), accentMat);
+      signStripe.position.set(r.cx - 1.6, 1.32, frontZ); scene.add(signStripe);
+      signBoard.position.set(r.cx - 1.6, 0.68, frontZ + 0.10);
+    }
+    scene.add(signBoard);
+
+    const tvFrame = new THREE.Mesh(new THREE.BoxGeometry(2.05, 1.15, 0.10), MAT.bezel);
+    const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 0.98), new THREE.MeshBasicMaterial({ map: makeTvTexture(hexStr) }));
+    if (isTopRow) {
+      tvFrame.position.set(r.cx + 2.2, 1.02, backZ + 0.11);
+      tvScreen.position.set(r.cx + 2.2, 1.02, backZ + 0.17);
+    } else {
+      tvFrame.position.set(r.cx + 2.2, 1.02, backZ - 0.11);
+      tvScreen.position.set(r.cx + 2.2, 1.02, backZ - 0.17);
+      tvScreen.rotation.y = Math.PI;
+    }
+    scene.add(tvFrame); scene.add(tvScreen);
+
+    addPlant(r.cx + r.w / 2 - 0.65, isTopRow ? (r.cz - r.d / 2 + 0.65) : (r.cz + r.d / 2 - 0.65), 1.05);
+  });
+
+  addPlant(-14.2, 0, 1.2);
+  addPlant(14.2, 0, 1.2);
+  addServerRack(12.2, 3.4);
+  addServerRack(12.2, 4.5);
+  addServerRack(-12.5, -7.8);
+
+  // =========================================================================
+  // HQ BACKDROP WALL: LOCKETGOLD.LOL + LIVE DEPARTMENT ACHIEVEMENT BOARD
+  // =========================================================================
+  const hqWall = new THREE.Mesh(
+    new THREE.BoxGeometry(27.8, 6.4, 0.30),
+    new THREE.MeshLambertMaterial({ color: 0xf8fafc })
+  );
+  hqWall.position.set(0, 3.2, -9.55);
+  scene.add(hqWall);
+
+  // Architectural royal-blue & gold cornice trim on top of HQ wall
+  const hqTopBlue = new THREE.Mesh(
+    new THREE.BoxGeometry(17.5, 0.22, 0.38),
+    new THREE.MeshLambertMaterial({ color: 0x2563eb })
+  );
+  hqTopBlue.position.set(-5.15, 6.48, -9.55);
+  scene.add(hqTopBlue);
+  const hqTopGold = new THREE.Mesh(
+    new THREE.BoxGeometry(10.3, 0.22, 0.38),
+    new THREE.MeshLambertMaterial({ color: 0xf59e0b })
+  );
+  hqTopGold.position.set(8.75, 6.48, -9.55);
+  scene.add(hqTopGold);
+
+  // Side architectural pillars
+  [-13.95, 13.95].forEach(px => {
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(0.36, 6.6, 0.42), MAT.rail);
+    pil.position.set(px, 3.3, -9.55);
+    scene.add(pil);
+  });
+
+  // Giant LED Bezel + Dynamic 2048x512 CanvasTexture Display
+  const hqBezel = new THREE.Mesh(
+    new THREE.BoxGeometry(26.2, 4.35, 0.14),
+    MAT.bezel
+  );
+  hqBezel.position.set(0, 4.02, -9.35);
+  scene.add(hqBezel);
+
+  const hqCanvas = document.createElement('canvas');
+  hqCanvas.width = 2048;
+  hqCanvas.height = 512;
+  const hqCtx = hqCanvas.getContext('2d');
+  const hqTex = new THREE.CanvasTexture(hqCanvas);
+  hqTex.anisotropy = MAX_ANISO;
+
+  const hqScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(25.7, 4.08),
+    new THREE.MeshBasicMaterial({ map: hqTex })
+  );
+  hqScreen.position.set(0, 4.02, -9.26);
+  scene.add(hqScreen);
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  let lastHqDrawTs = 0;
+  function drawHqBoard(snap) {
+    const g = hqCtx;
+    const W = 2048, H = 512;
+
+    // 1. Clean Corporate Slate/White Background
+    g.fillStyle = '#0f172a';
+    g.fillRect(0, 0, W, H);
+
+    // 2. Top Hero Header: LOCKETGOLD.LOL
+    const hdrGrad = g.createLinearGradient(0, 0, W, 175);
+    hdrGrad.addColorStop(0, '#0f172a');
+    hdrGrad.addColorStop(0.55, '#1e3a8a');
+    hdrGrad.addColorStop(1, '#1d4ed8');
+    g.fillStyle = hdrGrad;
+    g.fillRect(0, 0, W, 178);
+
+    // Gold bottom accent hairline
+    const goldGrad = g.createLinearGradient(0, 0, W, 0);
+    goldGrad.addColorStop(0, '#f59e0b');
+    goldGrad.addColorStop(0.5, '#fde047');
+    goldGrad.addColorStop(1, '#38bdf8');
+    g.fillStyle = goldGrad;
+    g.fillRect(0, 174, W, 6);
+
+    // LG Emblem Badge
+    roundRectPath(g, 48, 34, 108, 108, 26);
+    const logoG = g.createLinearGradient(48, 34, 156, 142);
+    logoG.addColorStop(0, '#f59e0b');
+    logoG.addColorStop(1, '#2563eb');
+    g.fillStyle = logoG;
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.font = '900 50px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+    g.textAlign = 'center';
+    g.fillText('LG', 102, 106);
+
+    // Giant Company Name: LOCKETGOLD.LOL
+    g.textAlign = 'left';
+    g.fillStyle = '#ffffff';
+    g.font = '900 76px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+    g.fillText('LOCKETGOLD', 184, 104);
+    const mainW = g.measureText('LOCKETGOLD').width;
+    g.fillStyle = '#facc15';
+    g.fillText('.LOL', 184 + mainW, 104);
+
+    // Subtitle
+    g.fillStyle = '#cbd5e1';
+    g.font = '700 28px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+    g.fillText('TRỤ SỞ HỆ THỐNG AI & API AGENT TỰ ĐỘNG 24/7  ·  BẢNG THÀNH TÍCH BỘ PHẬN', 186, 148);
+
+    // Live Right Summary Pill
+    const sum = snap ? snap.summary : { rps_live: 0, total_requests: 0, active_agents: 0, total_agents: 14 };
+    roundRectPath(g, 1410, 44, 590, 88, 44);
+    g.fillStyle = 'rgba(15, 23, 42, 0.55)';
+    g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    g.stroke();
+
+    // Pulsing green dot
+    g.beginPath();
+    g.arc(1456, 88, 11, 0, Math.PI * 2);
+    g.fillStyle = '#34d399';
+    g.fill();
+
+    g.fillStyle = '#ffffff';
+    g.font = '800 32px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+    g.fillText(`LIVE  ${Number(sum.rps_live || 0).toFixed(1)} req/s  ·  ${Number(sum.total_requests || 0).toLocaleString()} REQ`, 1484, 99);
+
+    // 3. Department Achievement Cards Row (6 Ranked Departments)
+    g.fillStyle = '#f1f5f9';
+    g.fillRect(0, 180, W, H - 180);
+
+    const depts = snap && snap.departments && snap.departments.length
+      ? snap.departments.slice().sort((a, b) => (b.total_calls - a.total_calls) || (b.calls_1m - a.calls_1m))
+      : [
+          { name: 'Giám đốc', accent: '#2563eb', total_calls: 0, calls_1m: 0, active_agents: 0, agent_count: 3 },
+          { name: 'Phòng Locket Gold', accent: '#eab308', total_calls: 0, calls_1m: 0, active_agents: 0, agent_count: 3 },
+          { name: 'Xưởng AI & Filter', accent: '#ec4899', total_calls: 0, calls_1m: 0, active_agents: 0, agent_count: 2 },
+          { name: 'Phòng VIP Proxy', accent: '#10b981', total_calls: 0, calls_1m: 0, active_agents: 0, agent_count: 3 },
+          { name: 'Khu Thương Mại', accent: '#f97316', total_calls: 0, calls_1m: 0, active_agents: 0, agent_count: 2 },
+          { name: 'Phòng Bot & Ops', accent: '#6366f1', total_calls: 0, calls_1m: 0, active_agents: 0, agent_count: 1 }
+        ];
+
+    const maxCalls = Math.max(1, ...depts.map(d => d.total_calls || 0));
+    const padX = 36, gap = 22;
+    const cardW = Math.floor((W - padX * 2 - gap * 5) / 6);
+    const cardY = 206, cardH = 278;
+    const rankColors = ['#f59e0b', '#94a3b8', '#d97706', '#475569', '#475569', '#475569'];
+    const rankLabels = ['TOP 1', 'TOP 2', 'TOP 3', '#4', '#5', '#6'];
+
+    depts.forEach((d, idx) => {
+      const cx = padX + idx * (cardW + gap);
+      roundRectPath(g, cx, cardY, cardW, cardH, 22);
+      g.fillStyle = '#ffffff';
+      g.fill();
+      g.lineWidth = 3;
+      g.strokeStyle = idx === 0 ? '#f59e0b' : '#cbd5e1';
+      g.stroke();
+
+      // Top colored strip
+      roundRectPath(g, cx, cardY, cardW, 14, 10);
+      g.fillStyle = d.accent || '#2563eb';
+      g.fill();
+
+      // Rank Badge
+      roundRectPath(g, cx + 18, cardY + 30, 86, 36, 18);
+      g.fillStyle = rankColors[idx] || '#475569';
+      g.fill();
+      g.fillStyle = '#ffffff';
+      g.font = '800 21px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+      g.textAlign = 'center';
+      g.fillText(rankLabels[idx], cx + 61, cardY + 55);
+
+      // Active Agent Pill
+      const actStr = `${d.active_agents || 0}/${d.agent_count || 1} ⚡`;
+      g.textAlign = 'right';
+      g.fillStyle = (d.active_agents || 0) > 0 ? '#059669' : '#94a3b8';
+      g.font = '800 22px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+      g.fillText(actStr, cx + cardW - 18, cardY + 56);
+
+      // Department Name
+      g.textAlign = 'left';
+      g.fillStyle = '#0f172a';
+      g.font = '800 27px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+      const shortName = String(d.name || '').replace('Phòng ', '');
+      g.fillText(shortName, cx + 18, cardY + 108);
+
+      // Big Achievement Counter
+      g.fillStyle = '#0f172a';
+      g.font = '900 54px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+      g.fillText(Number(d.total_calls || 0).toLocaleString(), cx + 18, cardY + 174);
+
+      // Speed Sublabel
+      g.fillStyle = '#64748b';
+      g.font = '700 22px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+      g.fillText(`Tổng xử lý  ·  ${d.calls_1m || 0}/phút`, cx + 18, cardY + 212);
+
+      // Performance Bar
+      const barX = cx + 18, barY = cardY + 234, barW = cardW - 36, barH = 18;
+      roundRectPath(g, barX, barY, barW, barH, 9);
+      g.fillStyle = '#e2e8f0';
+      g.fill();
+
+      const ratio = Math.max(0.06, Math.min(1, (d.total_calls || 0) / maxCalls));
+      roundRectPath(g, barX, barY, Math.round(barW * ratio), barH, 9);
+      g.fillStyle = d.accent || '#2563eb';
+      g.fill();
+    });
+
+    hqTex.needsUpdate = true;
+  }
+  drawHqBoard(null);
+
+  // =========================================================================
+  // CHIBI 3D AGENTS (SHARED GEOMETRIES + BAKED CONTACT SHADOWS)
+  // =========================================================================
+  const agentModels = {};
+
+  function buildAgentWorkstation(spec) {
+    const slot = DESK_SLOTS[spec.id] || { x: 0, z: 0, rotY: 0 };
+    const root = new THREE.Group();
+    root.position.set(slot.x, 0, slot.z);
+    root.rotation.y = slot.rotY || 0;
+
+    // Baked contact shadow under workstation (zero GPU shadow-pass cost!)
+    const cShadow = new THREE.Mesh(GEO.contactDesk, MAT.shadow);
+    cShadow.rotation.x = -Math.PI / 2;
+    cShadow.position.set(0, 0.018, 0.05);
+    root.add(cShadow);
+
+    const deskW = slot.big ? 2.12 : 1.76, deskH = 0.72;
+    const deskTop = new THREE.Mesh(new THREE.BoxGeometry(deskW, 0.08, 0.88), MAT.deskTop);
+    deskTop.position.set(0, deskH, 0.35);
+    root.add(deskTop);
+
+    [[-deskW / 2 + 0.09, 0.02], [deskW / 2 - 0.09, 0.02], [-deskW / 2 + 0.09, 0.68], [deskW / 2 - 0.09, 0.68]].forEach(([lx, lz]) => {
+      const leg = new THREE.Mesh(GEO.leg, MAT.deskLeg);
+      leg.position.set(lx, deskH / 2, lz);
+      root.add(leg);
+    });
+
+    const screenMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+    [-0.42, 0.42].forEach((mx, idx) => {
+      const monGroup = new THREE.Group();
+      monGroup.position.set(mx, deskH + 0.32, 0.56);
+      monGroup.rotation.y = idx === 0 ? 0.14 : -0.14;
+      monGroup.add(new THREE.Mesh(GEO.bezel, MAT.bezel));
+      const scr = new THREE.Mesh(GEO.scr, screenMat);
+      scr.position.z = -0.028; scr.rotation.y = Math.PI;
+      monGroup.add(scr);
+      const stand = new THREE.Mesh(GEO.stand, MAT.stand);
+      stand.position.set(0, -0.22, 0.02);
+      monGroup.add(stand);
+      root.add(monGroup);
+    });
+
+    const kb = new THREE.Mesh(GEO.kb, MAT.stand);
+    kb.position.set(0, deskH + 0.055, 0.20);
+    root.add(kb);
+
+    const chairMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(spec.chair || '#eab308') });
+    const seat = new THREE.Mesh(GEO.seat, chairMat); seat.position.set(0, 0.44, -0.36); root.add(seat);
+    const backrest = new THREE.Mesh(GEO.backrest, chairMat); backrest.position.set(0, 0.78, -0.62); root.add(backrest);
+    const stem = new THREE.Mesh(GEO.stem, MAT.bezel); stem.position.set(0, 0.21, -0.36); root.add(stem);
+
+    const chibi = new THREE.Group();
+    chibi.position.set(0, 0.49, -0.32);
+
+    const shirtMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(spec.shirt || '#2563eb') });
+    const hairMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(spec.hair || '#f59e0b') });
+
+    const torso = new THREE.Mesh(GEO.torso, shirtMat); torso.position.y = 0.23; chibi.add(torso);
+
+    const headGrp = new THREE.Group();
+    headGrp.position.set(0, 0.68, 0);
+    headGrp.add(new THREE.Mesh(GEO.head, MAT.skin));
+    const hairDome = new THREE.Mesh(GEO.hair, hairMat);
+    hairDome.position.y = 0.03; hairDome.rotation.x = -0.18;
+    headGrp.add(hairDome);
+    [-0.10, 0.10].forEach(ex => {
+      const eye = new THREE.Mesh(GEO.eye, MAT.eye);
+      eye.position.set(ex, -0.02, 0.26);
+      headGrp.add(eye);
+    });
+    chibi.add(headGrp);
+
+    function makeArm(side) {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.27, 0.36, 0.04);
+      const sleeve = new THREE.Mesh(GEO.sleeve, shirtMat);
+      sleeve.rotation.x = Math.PI / 2.2; sleeve.position.set(0, -0.05, 0.16);
+      pivot.add(sleeve);
+      const hand = new THREE.Mesh(GEO.hand, MAT.skin);
+      hand.position.set(0, -0.08, 0.32);
+      pivot.add(hand);
+      return pivot;
+    }
+    const armL = makeArm(-1), armR = makeArm(1);
+    chibi.add(armL); chibi.add(armR);
+    root.add(chibi);
+
+    const hitBox = new THREE.Mesh(GEO.hit, MAT.hit);
+    hitBox.position.set(0, 0.9, 0);
+    hitBox.userData = { agentId: spec.id };
+    root.add(hitBox);
+    clickableAgents.push(hitBox);
+
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.0, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(GEO.ring, ringMat);
+    ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.03, 0);
+    root.add(ring);
+
+    const zSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: ZZZ_TEX, transparent: true, opacity: 0.9 }));
+    zSprite.scale.set(0.45, 0.45, 1);
+    zSprite.position.set(0.32, 1.68, -0.2);
+    root.add(zSprite);
+
+    scene.add(root);
+
+    const bubbleEl = document.createElement('div');
+    bubbleEl.className = 'agent-bubble';
+    bubbleEl.innerHTML = '<span class="b-dot"></span><span class="b-txt"></span>';
+    document.getElementById('bubble-layer').appendChild(bubbleEl);
+
+    agentModels[spec.id] = {
+      spec, root, chibi, headGrp, armL, armR, zSprite, screenMat, ring, ringMat,
+      bubbleEl, bubbleTxt: bubbleEl.querySelector('.b-txt'),
+      lastBubbleText: '', lastBubbleClass: '', bubbleVisible: false,
+      worldPos: new THREE.Vector3(slot.x, 1.25, slot.z),
+      state: 'idle', lastData: spec,
+      phase: Math.random() * Math.PI * 2,
+      burstUntil: 0
+    };
+  }
+
+  // =========================================================================
+  // POOLED 3D DATA PACKET ORBS (ZERO GC ALLOCATION/DISPOSE STUTTER)
+  // =========================================================================
+  const PACKET_POOL_SIZE = 24;
+  const packetPool = [];
+  for (let i = 0; i < PACKET_POOL_SIZE; i++) {
+    const mesh = new THREE.Mesh(GEO.packet, new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    const halo = new THREE.Mesh(GEO.halo, new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+    halo.rotation.x = -Math.PI / 2;
+    mesh.visible = false; halo.visible = false;
+    scene.add(mesh); scene.add(halo);
+    packetPool.push({
+      active: false, mesh, halo,
+      startPos: new THREE.Vector3(), endPos: new THREE.Vector3(),
+      t: 0, speed: 1.7, arcH: 2.5
+    });
+  }
+  const LOBBY_POS = new THREE.Vector3(-14.5, 1.1, 0);
+
+  function spawnPacket(fromId, toId, status) {
+    const toM = agentModels[toId];
+    if (!toM) return;
+    let slot = null;
+    for (let i = 0; i < PACKET_POOL_SIZE; i++) {
+      if (!packetPool[i].active) { slot = packetPool[i]; break; }
+    }
+    if (!slot) return; // Pool full -> gracefully drop excess visual orb
+
+    const fromPos = (fromId && agentModels[fromId] && fromId !== toId) ? agentModels[fromId].worldPos : LOBBY_POS;
+    slot.startPos.copy(fromPos);
+    slot.endPos.copy(toM.worldPos);
+    const col = status >= 400 ? 0xef4444 : (ROOMS[toM.spec.dept] ? ROOMS[toM.spec.dept].accent : 0x38bdf8);
+    slot.mesh.material.color.setHex(col);
+    slot.halo.material.color.setHex(col);
+    slot.halo.position.set(slot.endPos.x, 0.05, slot.endPos.z);
+    slot.t = 0;
+    slot.speed = 1.65 + Math.random() * 0.45;
+    slot.arcH = 2.1 + Math.min(3.0, slot.startPos.distanceTo(slot.endPos) * 0.16);
+    slot.mesh.visible = true;
+    slot.halo.visible = true;
+    slot.active = true;
+  }
+
+  // =========================================================================
+  // SMOOTH CAMERA CONTROLLER (RESPONSIVE PORTRAIT/DESKTOP + PINCH-ZOOM)
+  // =========================================================================
+  function getViewportCamDefaults() {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    if (aspect < 0.72) {
+      return { fov: 44, tx: 0, tz: -1.8, yaw: 0.42, pitch: 0.68, dist: 42.5, roomScale: 1.48 };
+    }
+    if (aspect < 1.05) {
+      return { fov: 40, tx: 0, tz: -1.2, yaw: 0.50, pitch: 0.68, dist: 34.5, roomScale: 1.24 };
+    }
+    return { fov: 36, tx: 0, tz: -0.9, yaw: 0.52, pitch: 0.66, dist: 29.0, roomScale: 1.0 };
+  }
+
+  const initDef = getViewportCamDefaults();
+  camera.fov = initDef.fov;
+  camera.updateProjectionMatrix();
+
+  const camState = { tx: initDef.tx, tz: initDef.tz, yaw: initDef.yaw, pitch: initDef.pitch, dist: initDef.dist, goal: null };
+  function applyCamera() {
+    const sinP = Math.sin(camState.pitch), cosP = Math.cos(camState.pitch);
+    camera.position.set(
+      camState.tx + camState.dist * cosP * Math.sin(camState.yaw),
+      Math.max(2.5, camState.dist * sinP),
+      camState.tz + camState.dist * cosP * Math.cos(camState.yaw)
+    );
+    camera.lookAt(camState.tx, 0.4, camState.tz);
+  }
+  applyCamera();
+
+  function flyTo(goal, rawDist) {
+    const d = getViewportCamDefaults();
+    const scaledDist = rawDist ? goal.dist : Math.min(52, goal.dist * d.roomScale);
+    camState.goal = { tx: goal.tx, tz: goal.tz, yaw: goal.yaw, pitch: goal.pitch, dist: scaledDist };
+  }
+  window.resetCamera = function () {
+    activeDept = null; updateDeptActiveUI();
+    const d = getViewportCamDefaults();
+    flyTo({ tx: d.tx, tz: d.tz, dist: d.dist, yaw: d.yaw, pitch: d.pitch }, true);
+  };
+
+  let isDragging = false, dragMode = 'pan', lastX = 0, lastY = 0, movedDist = 0;
+  const activePointers = new Map();
+  let lastPinchDist = 0, lastPinchAngle = 0;
+
+  wrap.addEventListener('contextmenu', e => e.preventDefault());
+  wrap.addEventListener('pointerdown', e => {
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    camState.goal = null;
+    if (activePointers.size === 1) {
+      isDragging = true; movedDist = 0; lastX = e.clientX; lastY = e.clientY;
+      dragMode = (e.button === 2 || e.shiftKey) ? 'rotate' : 'pan';
+    } else if (activePointers.size === 2) {
+      isDragging = false;
+      const pts = Array.from(activePointers.values());
+      lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      lastPinchAngle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+    }
+  });
+  window.addEventListener('pointermove', e => {
+    if (activePointers.has(e.pointerId)) {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (activePointers.size === 2) {
+      const pts = Array.from(activePointers.values());
+      const curDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const curAngle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+      if (lastPinchDist > 10 && curDist > 10) {
+        const ratio = lastPinchDist / curDist;
+        camState.dist = Math.max(8, Math.min(54, camState.dist * ratio));
+      }
+      const dAng = curAngle - lastPinchAngle;
+      if (Math.abs(dAng) < 0.5) camState.yaw -= dAng * 0.7;
+      lastPinchDist = curDist; lastPinchAngle = curAngle;
+      movedDist = 20;
+      applyCamera();
+      return;
+    }
+    if (!isDragging) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    movedDist += Math.hypot(dx, dy);
+    lastX = e.clientX; lastY = e.clientY;
+    if (dragMode === 'rotate') {
+      camState.yaw -= dx * 0.0065;
+      camState.pitch = Math.max(0.32, Math.min(1.38, camState.pitch + dy * 0.0055));
+    } else {
+      const s = camState.dist * 0.00145, cY = Math.cos(camState.yaw), sY = Math.sin(camState.yaw);
+      camState.tx = Math.max(-16, Math.min(16, camState.tx + (-dx * cY - dy * sY) * s));
+      camState.tz = Math.max(-12, Math.min(12, camState.tz + (dx * sY - dy * cY) * s));
+    }
+    applyCamera();
+  });
+  function clearPointer(e) {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size === 0) { isDragging = false; lastPinchDist = 0; }
+    else if (activePointers.size === 1) {
+      const pt = Array.from(activePointers.values())[0];
+      lastX = pt.x; lastY = pt.y; isDragging = true; dragMode = 'pan';
+    }
+  }
+  window.addEventListener('pointerup', clearPointer);
+  window.addEventListener('pointercancel', clearPointer);
+  wrap.addEventListener('wheel', e => {
+    e.preventDefault(); camState.goal = null;
+    camState.dist = Math.max(7.5, Math.min(54, camState.dist * (1 + Math.sign(e.deltaY) * 0.09)));
+    applyCamera();
+  }, { passive: false });
+
+  const raycaster = new THREE.Raycaster();
+  const pointerNDC = new THREE.Vector2();
+  function getHit(e, targets) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointerNDC, camera);
+    const hits = raycaster.intersectObjects(targets, false);
+    return hits.length ? hits[0].object : null;
+  }
+
+  wrap.addEventListener('click', e => {
+    if (movedDist > 6) return;
+    const hitAg = getHit(e, clickableAgents);
+    if (hitAg && hitAg.userData.agentId) focusAgent(hitAg.userData.agentId);
+  });
+  wrap.addEventListener('dblclick', e => {
+    const hitRoom = getHit(e, clickableRooms);
+    if (hitRoom && hitRoom.userData.roomId) focusDepartment(hitRoom.userData.roomId);
+  });
+  window.addEventListener('resize', () => {
+    const d = getViewportCamDefaults();
+    camera.fov = d.fov;
+    camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    applyCamera();
+  });
+
+  // =========================================================================
+  // STATE, UI & POLLING
+  // =========================================================================
+  let currentMode = '3d', activeDept = null, selectedAgentId = null;
+  let lastSeq = 0, allEvents = [], latestSnapshot = null, reportFilterDept = 'all';
+  let initializedAgents = false, demoInterval = null;
+  const avBtns = {};
+
+  window.setMode = function (mode) {
+    currentMode = mode;
+    document.getElementById('btn-mode-3d').classList.toggle('active', mode === '3d');
+    document.getElementById('btn-mode-rep').classList.toggle('active', mode === 'report');
+    document.getElementById('report-view').classList.toggle('active', mode === 'report');
+    document.getElementById('bottom-dock').style.display = mode === '3d' ? 'flex' : 'none';
+    document.getElementById('mini-feed').style.display = mode === '3d' ? '' : 'none';
+    document.getElementById('hint-banner').style.display = mode === '3d' ? '' : 'none';
+    document.getElementById('bubble-layer').style.display = mode === '3d' ? '' : 'none';
+    if (mode === 'report') {
+      document.getElementById('inspector').classList.remove('open');
+      renderReportView();
+    }
+  };
+
+  function focusDepartment(deptId) {
+    const r = ROOMS[deptId]; if (!r) return;
+    activeDept = deptId; updateDeptActiveUI();
+    if (currentMode !== '3d') setMode('3d');
+    flyTo(r.cam);
+  }
+  window.focusDepartment = focusDepartment;
+
+  function focusAgent(agentId) {
+    const m = agentModels[agentId]; if (!m) return;
+    selectedAgentId = agentId; activeDept = m.spec.dept;
+    updateDeptActiveUI(); updateAvatarActiveUI();
+    if (currentMode !== '3d') setMode('3d');
+    flyTo({ tx: m.worldPos.x, tz: m.worldPos.z, dist: 9.2, yaw: camState.yaw, pitch: 0.68 });
+    renderInspector();
+    document.getElementById('inspector').classList.add('open');
+  }
+  window.focusAgent = focusAgent;
+
+  window.closeInspector = function () {
+    selectedAgentId = null; updateAvatarActiveUI();
+    document.getElementById('inspector').classList.remove('open');
+  };
+
+  function updateDeptActiveUI() {
+    document.querySelectorAll('.dept-pill').forEach(el => el.classList.toggle('active', el.dataset.dept === activeDept));
+  }
+  function updateAvatarActiveUI() {
+    Object.keys(avBtns).forEach(id => avBtns[id].classList.toggle('selected', id === selectedAgentId));
+  }
+
+  function buildStaticDockUI(snap) {
+    const avWrap = document.getElementById('dock-avatars');
+    avWrap.innerHTML = '';
+    snap.agents.forEach(a => {
+      if (!agentModels[a.id]) buildAgentWorkstation(a);
+      const b = document.createElement('button');
+      b.className = 'av-btn st-' + a.state;
+      b.dataset.agent = a.id;
+      b.title = a.name + ' — ' + a.role;
+      b.style.background = a.shirt;
+      b.innerHTML = a.code + '<span class="av-dot"></span>';
+      b.onclick = () => focusAgent(a.id);
+      avWrap.appendChild(b);
+      avBtns[a.id] = b;
+    });
+
+    const deptWrap = document.getElementById('dock-depts');
+    deptWrap.innerHTML = '';
+    snap.departments.forEach(d => {
+      const p = document.createElement('button');
+      p.className = 'dept-pill'; p.dataset.dept = d.id;
+      p.innerHTML = `<span class="dept-num">${d.num}</span><span>${d.name}</span><span class="dept-badge" id="dbadge-${d.id}">0</span>`;
+      p.onclick = () => focusDepartment(d.id);
+      deptWrap.appendChild(p);
+    });
+
+    const fc = document.getElementById('rep-filter-chips');
+    fc.innerHTML = `<button class="f-chip active" data-f="all" onclick="setRepFilter('all')">Tất cả</button>` +
+      snap.departments.map(d => `<button class="f-chip" data-f="${d.id}" onclick="setRepFilter('${d.id}')">${d.name}</button>`).join('');
+    initializedAgents = true;
+  }
+
+  window.setRepFilter = function (f) {
+    reportFilterDept = f;
+    document.querySelectorAll('.f-chip').forEach(el => el.classList.toggle('active', el.dataset.f === f));
+    renderReportLogs();
+  };
+
+  function renderInspector() {
+    if (!selectedAgentId || !agentModels[selectedAgentId]) return;
+    const a = agentModels[selectedAgentId].lastData;
+    document.getElementById('insp-av').textContent = a.code;
+    document.getElementById('insp-av').style.background = a.shirt;
+    document.getElementById('insp-name').textContent = a.name;
+    document.getElementById('insp-role').textContent = a.role + ' · ' + (ROOMS[a.dept] ? ROOMS[a.dept].name : a.dept);
+    const stEl = document.getElementById('insp-status');
+    const stLabels = { idle: '● Đang nghỉ (Zzz)', working: '● Đang xử lý API', busy: '⚡ Công suất cao', alert: '🚨 Cảnh báo / Chặn' };
+    stEl.className = 'insp-status ' + a.state;
+    stEl.textContent = stLabels[a.state] || a.state;
+    document.getElementById('insp-task').textContent = a.current_task || a.last_task || 'Chờ tín hiệu...';
+    document.getElementById('insp-total').textContent = (a.total_calls || 0).toLocaleString();
+    document.getElementById('insp-rpm').textContent = (a.calls_1m || 0).toLocaleString();
+    document.getElementById('insp-ms').textContent = (a.avg_ms || 0) + ' ms';
+    document.getElementById('insp-err').textContent = (a.errors || 0).toLocaleString();
+    const filtered = allEvents.filter(e => e.agent_id === selectedAgentId).slice(0, 10);
+    document.getElementById('insp-logs').innerHTML = filtered.length
+      ? filtered.map(ev => `<div class="mf-item"><div class="mf-left"><div class="mf-ep">${ev.method} ${ev.endpoint}</div></div><div class="mf-right"><div class="${ev.status >= 400 ? 'st-err' : 'st-ok'}">${ev.status}</div><div style="color:#94a3b8">${ev.ms}ms</div></div></div>`).join('')
+      : '<div style="font-size:11px;color:#94a3b8;padding:6px">Chưa có request gần đây.</div>';
+  }
+
+  function renderMiniFeed() {
+    const list = document.getElementById('mf-list');
+    if (!allEvents.length) return;
+    list.innerHTML = allEvents.slice(0, 12).map(ev => `
+      <div class="mf-item" onclick="focusAgent('${ev.agent_id}')">
+        <div class="mf-left">
+          <div class="mf-agent"><span style="width:7px;height:7px;border-radius:50%;background:${agentModels[ev.agent_id] ? agentModels[ev.agent_id].spec.shirt : '#3b82f6'};display:inline-block"></span>${ev.agent_name}</div>
+          <div class="mf-ep">${ev.label || ev.endpoint}</div>
+        </div>
+        <div class="mf-right"><div class="${ev.status >= 400 ? 'st-err' : 'st-ok'}">${ev.status}</div><div style="color:#94a3b8">${ev.ms}ms</div></div>
+      </div>`).join('');
+  }
+
+  function renderReportView() {
+    if (!latestSnapshot) return;
+    const s = latestSnapshot.summary;
+    document.getElementById('rep-total').textContent = s.total_requests.toLocaleString();
+    const mins = Math.floor(s.uptime_s / 60), hrs = Math.floor(mins / 60);
+    document.getElementById('rep-uptime').textContent = `Uptime: ${hrs > 0 ? hrs + 'h ' : ''}${mins % 60}m`;
+    document.getElementById('rep-rps').textContent = s.rps_live.toFixed(1);
+    document.getElementById('rep-rpm').textContent = s.rpm_live.toLocaleString();
+    document.getElementById('rep-active').textContent = `${s.active_agents} / ${s.total_agents}`;
+    document.getElementById('rep-ms').textContent = `${s.avg_latency_ms} ms`;
+    document.getElementById('rep-okrate').textContent = `${Math.max(0, 100 - s.error_rate).toFixed(1)}%`;
+    document.getElementById('rep-errs').textContent = `${s.total_errors.toLocaleString()} lỗi / chặn`;
+
+    const canvas = document.getElementById('chart-canvas'), ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    const tl = latestSnapshot.timeline || [];
+    const maxV = Math.max(4, ...tl.map(p => p.total));
+    const padL = 34, padR = 12, padT = 16, padB = 24, plotW = W - padL - padR, plotH = H - padT - padB;
+    ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1; ctx.fillStyle = '#94a3b8'; ctx.font = '600 10px -apple-system, sans-serif';
+    for (let i = 0; i <= 4; i++) {
+      const y = padT + (plotH * i) / 4;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+      ctx.fillText(String(Math.round(maxV * (1 - i / 4))), 4, y + 3);
+    }
+    if (tl.length) {
+      const barW = Math.max(6, (plotW / tl.length) - 4);
+      tl.forEach((p, idx) => {
+        const x = padL + (idx / tl.length) * plotW + 2;
+        const okH = (p.ok / maxV) * plotH, errH = (p.err / maxV) * plotH;
+        ctx.fillStyle = '#3b82f6'; ctx.fillRect(x, padT + plotH - okH, barW, okH);
+        if (errH > 0) { ctx.fillStyle = '#ef4444'; ctx.fillRect(x, padT + plotH - okH - errH, barW, errH); }
+        if (idx % 6 === 0 || idx === tl.length - 1) { ctx.fillStyle = '#64748b'; ctx.fillText(p.t.slice(3), x - 4, H - 6); }
+      });
+    }
+
+    const maxDept = Math.max(1, ...latestSnapshot.departments.map(d => d.calls_1m));
+    document.getElementById('rep-dept-bars').innerHTML = latestSnapshot.departments.map(d => {
+      const pct = Math.min(100, Math.round((d.calls_1m / maxDept) * 100));
+      return `<div class="dbar-row"><div class="dbar-top"><span>${d.num}. ${d.name} <span style="color:#94a3b8;font-weight:600">(${d.active_agents}/${d.agent_count})</span></span><span>${d.calls_1m}/p · ${d.total_calls.toLocaleString()}</span></div><div class="dbar-track"><div class="dbar-fill" style="width:${Math.max(4, pct)}%;background:${d.accent}"></div></div></div>`;
+    }).join('');
+
+    document.getElementById('rep-agents-grid').innerHTML = latestSnapshot.agents.map(a => `
+      <div class="ag-card" onclick="focusAgent('${a.id}')">
+        <div class="ag-card-hd">
+          <div style="display:flex;align-items:center;gap:8px">
+            <div style="width:28px;height:28px;border-radius:8px;background:${a.shirt};color:#fff;font-weight:800;font-size:10px;display:flex;align-items:center;justify-content:center">${a.code}</div>
+            <div><div style="font-weight:800;font-size:12.5px">${a.name}</div><div style="font-size:10.5px;color:#64748b">${a.role}</div></div>
+          </div>
+          <span class="ag-badge ${a.state}">${a.state}</span>
+        </div>
+        <div style="font-size:11px;color:#334155;font-family:monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px">${a.current_task}</div>
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:#64748b;font-weight:700"><span>${a.calls_1m}/p · ${a.total_calls}</span><span>${a.avg_ms} ms</span></div>
+      </div>`).join('');
+    renderReportLogs();
+  }
+
+  function renderReportLogs() {
+    const rows = (reportFilterDept === 'all' ? allEvents : allEvents.filter(e => e.dept === reportFilterDept)).slice(0, 60);
+    document.getElementById('rep-log-body').innerHTML = rows.map(ev =>
+      `<tr><td>${ev.time}</td><td style="font-family:inherit;font-weight:700">${ev.agent_name}</td><td><b>${ev.method}</b></td><td>${ev.endpoint}</td><td class="${ev.status >= 400 ? 'st-err' : 'st-ok'}">${ev.status}</td><td>${ev.ms} ms</td></tr>`
+    ).join('');
+  }
+
+  function applySnapshot(snap) {
+    latestSnapshot = snap;
+    if (!initializedAgents) buildStaticDockUI(snap);
+
+    const s = snap.summary;
+    document.getElementById('hd-rps').textContent = s.rps_live.toFixed(1);
+    document.getElementById('hd-active').textContent = `${s.active_agents}/${s.total_agents}`;
+    document.getElementById('hd-viewers').textContent = s.active_viewers;
+    document.getElementById('mf-clock').textContent = snap.server_time;
+    const emRps = document.getElementById('em-rps');
+    const emAct = document.getElementById('em-active');
+    if (emRps) emRps.textContent = s.rps_live.toFixed(1);
+    if (emAct) emAct.textContent = `${s.active_agents}/${s.total_agents}`;
+
+    const nowMs = performance.now();
+    snap.agents.forEach(a => {
+      const m = agentModels[a.id]; if (!m) return;
+      const eff = (demoInterval && m.burstUntil > nowMs && a.state === 'idle') ? 'working' : a.state;
+      m.state = eff; m.lastData = a;
+      const btn = avBtns[a.id];
+      if (btn) btn.className = `av-btn st-${eff}${selectedAgentId === a.id ? ' selected' : ''}`;
+    });
+
+    snap.departments.forEach(d => {
+      const badge = document.getElementById('dbadge-' + d.id);
+      if (badge) badge.textContent = d.active_agents > 0 ? `${d.active_agents}⚡` : '0';
+    });
+
+    let added = false;
+    if (snap.events && snap.events.length) {
+      const isFirst = lastSeq === 0;
+      let spawned = 0;
+      snap.events.forEach(ev => {
+        if (ev.seq > lastSeq) {
+          lastSeq = ev.seq;
+          allEvents.unshift(ev);
+          added = true;
+          if (!isFirst && spawned < 6) {
+            spawnPacket(ev.from_agent, ev.agent_id, ev.status);
+            spawned++;
+          }
+        }
+      });
+      if (allEvents.length > 100) allEvents.length = 100;
+      if (added) renderMiniFeed();
+    }
+
+    if (selectedAgentId) renderInspector();
+    if (currentMode === 'report') renderReportView();
+    if (nowMs - lastHqDrawTs > 1800) {
+      lastHqDrawTs = nowMs;
+      drawHqBoard(snap);
+    }
+  }
+
+  let pollBusy = false;
+  const FALLBACK_OFFICE_SNAP = {
+    ok: true,
+    seq: 1,
+    server_time: new Date().toTimeString().slice(0, 8),
+    summary: { uptime_s: 11460, total_requests: 345274, total_errors: 11635, error_rate: 3.37, rps_live: 38.4, rpm_live: 1090, avg_latency_ms: 500.5, active_agents: 9, total_agents: 14, active_viewers: 1 },
+    departments: [
+      { id: 'ceo', num: 1, name: 'Giám đốc', sub: 'CORE · GATEWAY · SHIELD', accent: '#2563eb', trim: '#f59e0b', total_calls: 127846, calls_1m: 429, calls_10s: 141, active_agents: 3, agent_count: 3 },
+      { id: 'locket', num: 2, name: 'Phòng Locket Gold', sub: 'REVENUECAT · FIREBASE 60S', accent: '#eab308', trim: '#2563eb', total_calls: 11379, calls_1m: 78, calls_10s: 19, active_agents: 2, agent_count: 3 },
+      { id: 'studio', num: 3, name: 'Xưởng AI & Filter', sub: 'GEMINI · FRAMES · STUDIO', accent: '#ec4899', trim: '#8b5cf6', total_calls: 151857, calls_1m: 402, calls_10s: 268, active_agents: 1, agent_count: 2 },
+      { id: 'proxy', num: 4, name: 'Phòng VIP Proxy', sub: 'SPOTIFY · YOUTUBE · VIP', accent: '#10b981', trim: '#06b6d4', total_calls: 53033, calls_1m: 173, calls_10s: 6, active_agents: 2, agent_count: 3 },
+      { id: 'commerce', num: 5, name: 'Khu Thương Mại', sub: 'STORE · CDK · PAYMENT', accent: '#f97316', trim: '#eab308', total_calls: 88, calls_1m: 5, calls_10s: 0, active_agents: 0, agent_count: 2 },
+      { id: 'ops', num: 6, name: 'Phòng Bot & Ops', sub: 'ZALO · TELE · CITY · ADMIN', accent: '#6366f1', trim: '#22d3ee', total_calls: 757, calls_1m: 4, calls_10s: 1, active_agents: 1, agent_count: 1 }
+    ],
+    agents: [
+      { id: 'ceo_gateway', name: 'CEO Core', role: 'Portal & Router', dept: 'ceo', code: 'CG', shirt: '#2563eb', hair: '#f59e0b', chair: '#16a34a', state: 'working', current_task: 'Web Portal · Phục vụ trang', last_task: 'Web Portal · Phục vụ trang', total_calls: 1389, calls_10s: 5, calls_1m: 18, errors: 92, avg_ms: 593.9, last_status: 200 },
+      { id: 'sec_shield', name: 'WAF Shield', role: 'Anti-Bot & Firewall', dept: 'ceo', code: 'WS', shirt: '#1d4ed8', hair: '#0f172a', chair: '#2563eb', state: 'working', current_task: 'Lọc traffic & Anti-Dump', last_task: 'Lọc traffic', total_calls: 84120, calls_10s: 90, calls_1m: 260, errors: 412, avg_ms: 12.4, last_status: 200 },
+      { id: 'dns_master', name: 'DNS DoH', role: 'DNS & Profile Core', dept: 'ceo', code: 'DN', shirt: '#0284c7', hair: '#f59e0b', chair: '#0ea5e9', state: 'busy', current_task: 'Phân giải DNS Profile VIP', last_task: 'DNS :53', total_calls: 42337, calls_10s: 46, calls_1m: 151, errors: 0, avg_ms: 4.2, last_status: 200 },
+      { id: 'rc_gold', name: 'RevenueCat', role: 'Locket Gold Entitlement', dept: 'locket', code: 'RC', shirt: '#eab308', hair: '#78350f', chair: '#2563eb', state: 'working', current_task: 'Cấp quyền Locket Gold VIP', last_task: 'GET /v1/subscribers', total_calls: 6420, calls_10s: 12, calls_1m: 45, errors: 3, avg_ms: 145.0, last_status: 200 },
+      { id: 'fb_config', name: 'Firebase 60s', role: 'RemoteConfig 60s Video', dept: 'locket', code: 'FB', shirt: '#f59e0b', hair: '#1e293b', chair: '#d97706', state: 'working', current_task: 'Bơm config quay video 60s', last_task: 'remoteConfig:fetch', total_calls: 3120, calls_10s: 7, calls_1m: 23, errors: 0, avg_ms: 98.2, last_status: 200 },
+      { id: 'locket_auth', name: 'UID Resolver', role: 'Locket Username Lookup', dept: 'locket', code: 'ID', shirt: '#ca8a04', hair: '#0f172a', chair: '#eab308', state: 'idle', current_task: 'Chờ quét Username Locket...', last_task: 'POST /api/resolve-uid', total_calls: 1839, calls_10s: 0, calls_1m: 10, errors: 12, avg_ms: 310.5, last_status: 200 },
+      { id: 'ai_gemini', name: 'Gemini AI', role: 'AI Filter & Photobooth', dept: 'studio', code: 'AI', shirt: '#ec4899', hair: '#8b5cf6', chair: '#db2777', state: 'busy', current_task: 'Render ảnh Filter AI HD', last_task: 'generatefilteredimage', total_calls: 91420, calls_10s: 168, calls_1m: 240, errors: 45, avg_ms: 620.0, last_status: 200 },
+      { id: 'filter_proxy', name: 'Frame CDN', role: '277 Frames & Stickers', dept: 'studio', code: 'FR', shirt: '#8b5cf6', hair: '#f43f5e', chair: '#7c3aed', state: 'working', current_task: 'Đồng bộ khung ảnh & sticker', last_task: 'GET /assets/frames', total_calls: 60437, calls_10s: 100, calls_1m: 162, errors: 0, avg_ms: 28.0, last_status: 200 },
+      { id: 'sp_vip', name: 'Spotify VIP', role: 'Spotify Premium Proxy', dept: 'proxy', code: 'SP', shirt: '#10b981', hair: '#064e3b', chair: '#059669', state: 'working', current_task: 'Mở khóa Spotify Premium', last_task: '/spotify/v1/bootstrap', total_calls: 24110, calls_10s: 4, calls_1m: 82, errors: 0, avg_ms: 65.0, last_status: 200 },
+      { id: 'yt_noads', name: 'YouTube PiP', role: 'YouTube No-Ads & PiP', dept: 'proxy', code: 'YT', shirt: '#ef4444', hair: '#1e293b', chair: '#10b981', state: 'working', current_task: 'Chặn quảng cáo YouTube & Shorts', last_task: '/youtubei/v1/player', total_calls: 21800, calls_10s: 2, calls_1m: 71, errors: 0, avg_ms: 42.0, last_status: 200 },
+      { id: 'multi_vip', name: '19-App Hub', role: 'Multi-App VIP Unlock', dept: 'proxy', code: '19', shirt: '#06b6d4', hair: '#0f172a', chair: '#0891b2', state: 'idle', current_task: 'Đồng bộ 19 App VIP AppStore', last_task: 'VIP Entitlement Sync', total_calls: 7123, calls_10s: 0, calls_1m: 20, errors: 0, avg_ms: 54.0, last_status: 200 },
+      { id: 'store_sales', name: 'Store & CDK', role: 'Key CDK & Gói VIP', dept: 'commerce', code: 'ST', shirt: '#f97316', hair: '#7c2d12', chair: '#ea580c', state: 'idle', current_task: 'Trực quầy gói VIP & CDK', last_task: 'GET /api/store', total_calls: 52, calls_10s: 0, calls_1m: 3, errors: 0, avg_ms: 110.0, last_status: 200 },
+      { id: 'pay_bank', name: 'VietQR Auto', role: 'MBBank Auto-Verify 5s', dept: 'commerce', code: 'QR', shirt: '#eab308', hair: '#1e293b', chair: '#f97316', state: 'idle', current_task: 'Canh webhook VietQR 24/7', last_task: 'POST /webhook/mbbank', total_calls: 36, calls_10s: 0, calls_1m: 2, errors: 0, avg_ms: 210.0, last_status: 200 },
+      { id: 'bot_zalo', name: 'Zalo & Ops', role: 'Alert & CSKH 24/7', dept: 'ops', code: 'ZL', shirt: '#6366f1', hair: '#22d3ee', chair: '#4f46e5', state: 'working', current_task: 'Trực thông báo Zalo & hệ thống', last_task: 'Zalo Webhook Sync', total_calls: 757, calls_10s: 1, calls_1m: 4, errors: 0, avg_ms: 88.0, last_status: 200 }
+    ],
+    events: []
+  };
+  async function pollTelemetry() {
+    if (document.hidden || embedPaused || pollBusy) return;
+    pollBusy = true;
+    try {
+      const res = await fetch(`/api/office/state?since=${lastSeq}`, { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.ok) { applySnapshot(data); return; }
+      }
+      if (!initializedAgents) applySnapshot(FALLBACK_OFFICE_SNAP);
+    } catch (_) {
+      if (!initializedAgents) applySnapshot(FALLBACK_OFFICE_SNAP);
+    } finally { pollBusy = false; }
+  }
+
+  const DEMO_SCENARIOS = [
+    ['rc_gold', 'GET', '/v1/subscribers/{id}', 200, 'RevenueCat Gold'],
+    ['fb_config', 'POST', '/v1/projects/remoteConfig:fetch', 200, 'Firebase 60s Config'],
+    ['ai_gemini', 'POST', '/api/ai/generatefilteredimage', 200, 'Gemini AI Render'],
+    ['sp_vip', 'GET', '/spotify/v1/bootstrap', 200, 'Spotify VIP Stream'],
+    ['yt_noads', 'POST', '/youtubei/v1/player', 200, 'YouTube No-Ads PiP'],
+    ['filter_proxy', 'GET', '/assets/frames/khung_ga.png', 200, 'Filter & Frame CDN'],
+    ['store_sales', 'GET', '/api/store/catalog', 200, 'Store & CDK'],
+    ['pay_bank', 'POST', '/webhook/mbbank', 200, 'AutoPay MBBank'],
+    ['dns_master', 'UDP', ':53', 200, 'DNS :53 · revenuecat'],
+    ['bot_zalo', 'GET', '/api/zalo/events', 200, 'Zalo Bot Sync'],
+    ['sec_shield', 'GET', '/.env', 403, 'Chặn 403 · Anti-Dump'],
+    ['locket_auth', 'GET', '/api/bind-ipv4', 200, 'Locket UID Bind']
+  ];
+
+  window.toggleDemoBurst = function () {
+    const btn = document.getElementById('btn-demo'), tag = document.getElementById('hd-live-tag');
+    if (demoInterval) {
+      clearInterval(demoInterval); demoInterval = null;
+      btn.classList.remove('active-demo'); tag.textContent = 'LIVE';
+      return;
+    }
+    btn.classList.add('active-demo'); tag.textContent = 'LIVE + DEMO';
+    const fire = () => {
+      const pick = DEMO_SCENARIOS[Math.floor(Math.random() * DEMO_SCENARIOS.length)];
+      const m = agentModels[pick[0]]; if (!m) return;
+      m.burstUntil = performance.now() + 4200;
+      m.state = pick[3] >= 400 ? 'alert' : 'busy';
+      m.lastData = { ...m.lastData, state: m.state, current_task: `[DEMO] ${pick[4]} · ${pick[3]}` };
+      spawnPacket('ceo_gateway', pick[0], pick[3]);
+    };
+    fire();
+    demoInterval = setInterval(fire, 750);
+  };
+
+  // =========================================================================
+  // LIVELY VIETNAMESE OFFICE CHATTER ENGINE (REAL AGENT PERSONALITIES)
+  // =========================================================================
+  const AGENT_CHAT_LINES = {
+    ceo_gateway:  ['Đẩy traffic về các phòng nào! 🚀', 'Khách vào đông rồi anh em ơi!', 'Điều phối mượt, không nghẽn ⚡', 'Anh em xử lý nhanh tay nhé!'],
+    sec_shield:   ['Mới đá văng 1 bot dò quét! 🛡️', 'Tường lửa xanh lè, an toàn!', 'Chặn 403 gọn lẹ luôn 🚫', 'Gác cổng 24/7 không ngủ!'],
+    dns_master:   ['Phân giải DNS <1ms cực mượt ⚡', 'DoH chạy êm không rớt gói 📡', 'Khách nối DNS ổn định nhé!'],
+    rc_gold:      ['Bật Locket Gold 5s xong ngay ✨', 'Đã đồng bộ gói VIP cho khách!', '@Firebase 60s bơm config nhé! 💛'],
+    fb_config:    ['Mở quay video 60s rồi nè! 🎥', 'Ok @RevenueCat, đã đẩy config ✅', 'Bơm sticker + khung viền mới ✨'],
+    locket_auth:  ['Xác thực phiên Locket chuẩn!', 'Canh slot idol cho khách 🎯', 'Bind thiết bị xong luôn ⚡'],
+    ai_gemini:    ['Render ảnh Filter AI siêu nét 🎨', 'Gemini xử lý xong 1 tấm đẹp ✨', '@Frame Studio nhận ảnh nhé!'],
+    filter_proxy: ['Bơm khung viền xinh lên app 🖼️', 'Ok @Gemini AI, tải CDN mượt ⚡', 'Khách đang dùng filter mới nhiều!'],
+    sp_vip:       ['Lọc sạch 100% ads Spotify! 🎵', '@YouTube PiP bên đó đông không?', 'Khách chọn bài thả ga luôn 🎧'],
+    yt_noads:     ['Chặn sạch quảng cáo YouTube 🎬', 'Đông lắm @Spotify VIP ơi 😂', 'Bật PiP + nhạc nền siêu mượt ⚡'],
+    multi_vip:    ['Mở full VIP đa ứng dụng 💎', 'Đang tối ưu gói app cho khách!'],
+    store_sales:  ['Có khách đang xem gói Pro! 🛒', '@Bank Auto check đơn mới nhé!', 'Cấp key tự động 24/7 🎁'],
+    pay_bank:     ['Ting ting! Đang đối soát VietQR 💸', 'Ok @Store & CDK, lên VIP ngay ✅', 'AutoPay 5 giây khớp lệnh!'],
+    bot_zalo:     ['Báo cáo Zalo Bot đã gửi sếp 🤖', 'Hệ thống xanh 100% nhé anh em ✅', 'Đồng bộ dữ liệu xong hết rồi 💬']
+  };
+
+  function getAgentChatText(m, nowSec) {
+    if (m.state === 'alert') return '🚨 ' + (m.lastData.current_task || 'Đã chặn truy cập lạ!');
+    const pool = AGENT_CHAT_LINES[m.spec.id];
+    if (!pool || !pool.length) return m.lastData.current_task || 'Đang xử lý...';
+    const slotIdx = Math.floor((nowSec + m.phase * 2.1) / 4.8) % pool.length;
+    return `${m.spec.name}: ${pool[slotIdx]}`;
+  }
+
+  // =========================================================================
+  // BUTTER-SMOOTH 60FPS ANIMATION LOOP
+  // =========================================================================
+  const clock = new THREE.Clock();
+  const projVec = new THREE.Vector3();
+  let frameCount = 0;
+
+  function animate() {
+    requestAnimationFrame(animate);
+    if (document.hidden || embedPaused || currentMode !== '3d') return;
+    frameCount++;
+
+    const dt = Math.min(0.05, clock.getDelta());
+    const t = clock.elapsedTime;
+
+    if (camState.goal) {
+      const k = 1 - Math.exp(-dt * 7.0);
+      camState.tx += (camState.goal.tx - camState.tx) * k;
+      camState.tz += (camState.goal.tz - camState.tz) * k;
+      camState.dist += (camState.goal.dist - camState.dist) * k;
+      camState.yaw += (camState.goal.yaw - camState.yaw) * k;
+      camState.pitch += (camState.goal.pitch - camState.pitch) * k;
+      applyCamera();
+      if (Math.abs(camState.goal.tx - camState.tx) < 0.03 &&
+          Math.abs(camState.goal.tz - camState.tz) < 0.03 &&
+          Math.abs(camState.goal.dist - camState.dist) < 0.05) {
+        camState.goal = null;
+      }
+    }
+
+    // Update server LEDs at 10Hz
+    if (frameCount % 6 === 0) {
+      for (let i = 0; i < serverLedMeshes.length; i++) {
+        const s = serverLedMeshes[i];
+        s.mesh.material.color.setHex((Math.sin(t * 5 + s.phase) > 0) ? 0x38bdf8 : 0x0f172a);
+      }
+    }
+
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const updateBubbles = (frameCount % 2 === 0);
+    let shownBubbles = 0;
+
+    const list = Object.values(agentModels);
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      if (m.state === 'idle') {
+        m.headGrp.rotation.x = 0.22 + Math.sin(t * 1.4 + m.phase) * 0.06;
+        m.headGrp.rotation.y = Math.sin(t * 0.6 + m.phase) * 0.05;
+        m.armL.rotation.x = 0.15; m.armR.rotation.x = 0.15;
+        m.chibi.position.y = 0.49;
+
+        const zCycle = (t * 0.55 + m.phase) % 1;
+        m.zSprite.visible = true;
+        m.zSprite.position.y = 1.55 + zCycle * 0.56;
+        m.zSprite.position.x = 0.28 + Math.sin(zCycle * 6.283) * 0.07;
+        m.zSprite.material.opacity = Math.sin(zCycle * 3.1415) * 0.9;
+
+        m.screenMat.color.setHex(0x1e293b);
+        if (m.ringMat.opacity > 0) m.ringMat.opacity = Math.max(0, m.ringMat.opacity - dt * 2.5);
+        if (m.bubbleVisible) {
+          m.bubbleEl.style.opacity = '0';
+          m.bubbleVisible = false;
+        }
+      } else {
+        const isBusy = m.state === 'busy', isAlert = m.state === 'alert';
+        const speed = isBusy ? 15 : 10;
+        m.zSprite.visible = false;
+        m.headGrp.rotation.x = -0.05 + Math.sin(t * 4 + m.phase) * 0.07;
+        m.headGrp.rotation.y = Math.sin(t * 2.4 + m.phase) * 0.18;
+        m.armL.rotation.x = -0.15 + Math.sin(t * speed + m.phase) * 0.26;
+        m.armR.rotation.x = -0.15 + Math.cos(t * speed + m.phase) * 0.26;
+        m.chibi.position.y = 0.49 + Math.abs(Math.sin(t * (speed * 0.5))) * 0.03;
+
+        const scrColor = isAlert ? 0xef4444 : (isBusy ? 0x38bdf8 : 0x34d399);
+        m.screenMat.color.setHex(scrColor);
+        m.ringMat.color.setHex(scrColor);
+        m.ringMat.opacity = 0.34 + Math.sin(t * 6) * 0.16;
+
+        if (updateBubbles) {
+          const maxBub = (vw < 720 || IS_EMBED) ? 4 : 7;
+          projVec.set(m.worldPos.x, 2.08, m.worldPos.z).project(camera);
+          const sx = ((projVec.x * 0.5 + 0.5) * vw) | 0;
+          const sy = ((-projVec.y * 0.5 + 0.5) * vh) | 0;
+          const inView = (projVec.z < 1 && projVec.z > -1 && sx >= 28 && sx <= vw - 28 && sy >= 68 && sy <= vh - 58);
+
+          if (inView && (shownBubbles < maxBub || m.spec.id === selectedAgentId)) {
+            const padEdge = (vw < 720) ? 104 : 128;
+            const clampedX = Math.max(padEdge, Math.min(vw - padEdge, sx));
+            m.bubbleEl.style.transform = `translate3d(${clampedX}px,${sy}px,0) translate(-50%,-100%)`;
+            const cls = 'agent-bubble ' + m.state;
+            if (m.lastBubbleClass !== cls) { m.bubbleEl.className = cls; m.lastBubbleClass = cls; }
+            const txt = getAgentChatText(m, t);
+            if (m.lastBubbleText !== txt) { m.bubbleTxt.textContent = txt; m.lastBubbleText = txt; }
+            if (!m.bubbleVisible) { m.bubbleEl.style.opacity = '1'; m.bubbleVisible = true; }
+            shownBubbles++;
+          } else if (m.bubbleVisible) {
+            m.bubbleEl.style.opacity = '0'; m.bubbleVisible = false;
+          }
+        }
+      }
+    }
+
+    for (let i = 0; i < PACKET_POOL_SIZE; i++) {
+      const p = packetPool[i];
+      if (!p.active) continue;
+      p.t += dt * p.speed;
+      if (p.t >= 1) {
+        p.active = false;
+        p.mesh.visible = false;
+        p.halo.visible = false;
+        continue;
+      }
+      const u = p.t;
+      p.mesh.position.lerpVectors(p.startPos, p.endPos, u);
+      p.mesh.position.y += Math.sin(u * 3.14159) * p.arcH;
+      const hs = 1 + u * 2.2;
+      p.halo.scale.set(hs, hs, 1);
+      p.halo.material.opacity = (1 - u) * 0.5;
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  pollTelemetry();
+  setInterval(pollTelemetry, 1800);
+  animate();
+})();
+</script>
+</body>
+</html>
